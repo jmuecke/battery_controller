@@ -14,6 +14,7 @@ from custom_components.battery_controller.helpers import (
     extract_pv_forecast_series,
     extract_price_forecast_with_interval,
     extract_price_forecast_with_timestamps,
+    price_unit_scale,
 )
 from custom_components.battery_controller import helpers as h
 from custom_components.battery_controller.helpers import _poa_irradiance
@@ -1756,3 +1757,91 @@ def test_zero_price_entry_is_kept():
     assert h._normalize_price_value({"value": 0}) == 0.0
     assert h._normalize_price_value({"price": 0.0}) == 0.0
     assert h._normalize_price_value({"value": None, "price": 0.12}) == 0.12
+
+
+class TestEpexSpotDataAttribute:
+    """EPEX Spot integration: ``data`` list of start_time/end_time/price_per_kwh."""
+
+    # Mirrors sensor.epex_spot_data_market_price: local (+01:00) timestamps,
+    # 15-minute periods, today and tomorrow in one list, prices in €/kWh.
+    @staticmethod
+    def _epex_state(n_periods=192, interval_min=15, state_value="0.10836"):
+        tz = timezone(timedelta(hours=1))
+        midnight = datetime(2026, 12, 18, 0, 0, tzinfo=tz)
+        data = [
+            {
+                "start_time": (
+                    midnight + timedelta(minutes=interval_min * i)
+                ).isoformat(),
+                "end_time": (
+                    midnight + timedelta(minutes=interval_min * (i + 1))
+                ).isoformat(),
+                "price_per_kwh": round(0.10 + i * 0.0001, 5),
+            }
+            for i in range(n_periods)
+        ]
+        state = MagicMock()
+        state.state = state_value
+        state.attributes = {
+            "state_class": "measurement",
+            "data": data,
+            "price_per_kwh": float(state_value),
+            "unit_of_measurement": "€/kWh",
+            "friendly_name": "EPEX Spot Data Market Price",
+        }
+        return state, midnight
+
+    @staticmethod
+    def _run(state, fake_now):
+        with (
+            patch(
+                "custom_components.battery_controller.helpers.dt_util.utcnow",
+                return_value=fake_now.astimezone(timezone.utc),
+            ),
+            patch(
+                "custom_components.battery_controller.helpers.dt_util.now",
+                return_value=fake_now,
+            ),
+        ):
+            return extract_price_forecast_with_timestamps(state)
+
+    def test_full_curve_extracted_with_quarter_hour_interval(self):
+        state, midnight = self._epex_state()
+        # 10:07 local: the 10:00 period is current, 40 periods have elapsed.
+        fake_now = midnight + timedelta(hours=10, minutes=7)
+        prices, start_times, interval = self._run(state, fake_now)
+
+        assert interval == 15
+        assert len(prices) == 192 - 40
+        assert prices[0] == pytest.approx(0.1040)
+        assert prices[-1] == pytest.approx(0.1191)
+        assert start_times[0] == (midnight + timedelta(hours=10)).astimezone(
+            timezone.utc
+        )
+        assert all(ts.tzinfo is not None for ts in start_times)
+
+    def test_hourly_epex_data_detects_60_minutes(self):
+        state, midnight = self._epex_state(n_periods=24, interval_min=60)
+        prices, _start_times, interval = self._run(
+            state, midnight + timedelta(hours=5, minutes=30)
+        )
+        assert interval == 60
+        assert len(prices) == 24 - 5
+
+    def test_prices_kept_in_eur_per_kwh(self):
+        state, midnight = self._epex_state()
+        prices, _, _ = self._run(state, midnight + timedelta(hours=1))
+        assert price_unit_scale(state, prices) == 1.0
+        assert max(prices) < 1.0
+
+    def test_untimestamped_data_attribute_is_ignored(self):
+        """A bare ``data`` list from some other integration is not a price curve."""
+        state = MagicMock()
+        state.state = "0.25"
+        state.attributes = {"data": [1, 2, 3]}
+        prices, _, _ = extract_price_forecast_with_timestamps(state)
+        assert prices == [0.25]
+
+    def test_price_per_kwh_entry_key_normalized(self):
+        assert h._normalize_price_value({"price_per_kwh": 0.16146}) == 0.16146
+        assert h._normalize_price_value({"price_per_kwh": 0.0}) == 0.0

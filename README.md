@@ -52,7 +52,7 @@ The analyzer runs entirely in your browser. It visualizes the current schedule, 
 
 This Home Assistant custom integration optimizes your home battery to minimize electricity costs. It uses **dynamic programming** (backward induction) to calculate the optimal charge/discharge schedule based on:
 
-- **Electricity price forecasts** (Nordpool, ENTSO-E, OMIE, or any price sensor with forecast attributes like the [Dynamic Energy Contract Calculator](https://github.com/bvweerd/dynamic_energy_contract_calculator))
+- **Electricity price forecasts** (Nordpool, ENTSO-E, EPEX Spot, OMIE, or any price sensor with forecast attributes like the [Dynamic Energy Contract Calculator](https://github.com/bvweerd/dynamic_energy_contract_calculator))
 - **PV production forecasts** (from open-meteo.com solar radiation data, or from a PV forecast integration such as [Solcast](https://github.com/BJReplay/ha-solcast-solar))
 - **Household consumption patterns** (learned from historical energy meter data)
 - **Battery characteristics** (capacity, power limits, efficiency curves, degradation)

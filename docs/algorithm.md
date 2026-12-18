@@ -638,7 +638,7 @@ The DP is fully **interval-agnostic**: all energy quantities are scaled by `step
 
 `helpers.py` auto-detects the price interval from the sensor's attributes:
 
-1. **Sensors with per-entry timestamps** (`net_prices_today`, `raw_today`, etc.): the delta between the first two `start` timestamps determines the interval (15, 30, or 60 min).
+1. **Sensors with per-entry timestamps** (`net_prices_today`, `raw_today`, EPEX Spot `data`, etc.): the delta between the first two start timestamps (`start`, `from`, `time` or `start_time`) determines the interval (15, 30, or 60 min). Prices are read from `value`, `price` or `price_per_kwh`.
 2. **Sensors without timestamps** (`today`, `tomorrow`, bare float lists): defaults to 60 min.
 
 Detection happens in `_detect_interval_from_entries()`. The result flows into:

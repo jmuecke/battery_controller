@@ -74,7 +74,7 @@ three-dot menu → Download diagnostics**.
 
 The schedule is calculated from:
 
-- **Electricity price forecasts** — Nordpool, ENTSO-E, OMIE, or any price sensor with
+- **Electricity price forecasts** — Nordpool, ENTSO-E, EPEX Spot, OMIE, or any price sensor with
   forecast attributes such as the
   [Dynamic Energy Contract Calculator](https://github.com/bvweerd/dynamic_energy_contract_calculator)
 - **PV production forecasts** — from open-meteo.com solar radiation data, or from a PV

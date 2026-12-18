@@ -61,6 +61,25 @@ future prices. The integration supports several common formats.
     Exposes `prices_today` and `prices_tomorrow` as plain lists of floats (one per
     hour), or a combined `price_forecast` list.
 
+=== "EPEX Spot"
+
+    The [EPEX Spot integration](https://github.com/mampfes/ha_epex_spot) exposes one
+    `data` list covering today and, once published, tomorrow:
+
+    ```yaml
+    data:
+      - start_time: "2026-12-18T00:00:00+01:00"
+        end_time: "2026-12-18T00:15:00+01:00"
+        price_per_kwh: 0.16146
+      - ...
+    unit_of_measurement: €/kWh
+    ```
+
+    Elapsed periods are skipped and 15-minute data is used at its native interval.
+    Select the integration's **total (net) price** sensor so taxes and fees are part
+    of the plan; the market-price sensor works too but under-states the cost of grid
+    energy.
+
 === "OMIE (Spain/Portugal)"
 
     The [OMIE integration](https://github.com/luuuis/hass_omie) exposes `today_hours`

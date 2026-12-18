@@ -47,14 +47,33 @@ def battery_energy_sensor_ids(
     return seen
 
 
+# Per-entry keys that carry a price period's start time. ``start_time`` is the
+# EPEX Spot integration's (``data`` attribute); the rest are Nordpool and friends.
+_ENTRY_START_KEYS = ("start", "from", "time", "start_time")
+
+# Per-entry keys that carry the price, in order of preference. ``price_per_kwh``
+# is the EPEX Spot integration's.
+_ENTRY_PRICE_KEYS = ("value", "price", "price_per_kwh")
+
+
+def _entry_start(entry: dict[str, Any]) -> Any:
+    """Return the raw start-time value of a price entry, or None."""
+    for key in _ENTRY_START_KEYS:
+        start = entry.get(key)
+        if start:
+            return start
+    return None
+
+
 def _normalize_price_value(value: Any) -> float | None:
     """Normalize a raw price value to a float if possible."""
     if isinstance(value, dict):
         # Key presence, not truthiness: a price of exactly 0.0 is a real (and
         # very attractive) price, and `or` used to drop it, removing that
         # period from the horizon altogether.
-        value = (
-            value.get("value") if value.get("value") is not None else value.get("price")
+        value = next(
+            (value[key] for key in _ENTRY_PRICE_KEYS if value.get(key) is not None),
+            None,
         )
 
     try:
@@ -77,7 +96,7 @@ def _detect_interval_from_entries(entries: Any) -> int:
     timestamps = []
     for entry in entries[:3]:  # Check first 3 entries
         if isinstance(entry, dict):
-            start = entry.get("start") or entry.get("from") or entry.get("time")
+            start = _entry_start(entry)
             if isinstance(start, str):
                 start_dt = dt_util.parse_datetime(start)
                 if start_dt is not None:
@@ -99,9 +118,7 @@ def _first_entry_has_timestamp(entries: Any) -> bool:
     if not isinstance(entries, (list, tuple)) or not entries:
         return False
     first = entries[0]
-    return isinstance(first, dict) and bool(
-        first.get("start") or first.get("from") or first.get("time")
-    )
+    return isinstance(first, dict) and bool(_entry_start(first))
 
 
 def _skip_index_since_local_midnight(now_local: datetime, interval_minutes: int) -> int:
@@ -335,6 +352,7 @@ def _extract_price_forecast_raw(
     Priority order (highest to lowest):
     1. net_prices_today/tomorrow  — timestamp-based skip, interval auto-detected
     2. raw_today/raw_tomorrow WITH per-entry timestamps — timestamp-based skip
+    2.2 data (EPEX Spot)          — timestamp-based skip, interval auto-detected
     2.5 today_hours/tomorrow_hours (OMIE) — hour-keyed dicts
     3. forecast_prices             — no skip-past, interval from timestamps or 60 min
     4. forecast (generic)          — no skip-past, interval from timestamps or 60 min
@@ -357,15 +375,7 @@ def _extract_price_forecast_raw(
     raw_tomorrow_list = state.attributes.get("raw_tomorrow")
     raw_tomorrow_list = raw_tomorrow_list if isinstance(raw_tomorrow_list, list) else []
     _raw_ref = raw_today_list or raw_tomorrow_list
-    _raw_first_has_ts = bool(
-        _raw_ref
-        and isinstance(_raw_ref[0], dict)
-        and (
-            _raw_ref[0].get("start")
-            or _raw_ref[0].get("from")
-            or _raw_ref[0].get("time")
-        )
-    )
+    _raw_first_has_ts = _first_entry_has_timestamp(_raw_ref)
 
     # Priority 1: net_prices_today/tomorrow — these carry per-entry timestamps
     interval_forecast: list[float] = []
@@ -385,7 +395,7 @@ def _extract_price_forecast_raw(
         for entry in entries:
             ts: datetime | None = None
             if isinstance(entry, dict):
-                start = entry.get("start") or entry.get("from") or entry.get("time")
+                start = _entry_start(entry)
                 if isinstance(start, str):
                     parsed = dt_util.parse_datetime(start)
                     if parsed is not None:
@@ -420,6 +430,21 @@ def _extract_price_forecast_raw(
         detected_interval = 60
         _extend_with_timestamps(raw_today_list, skip_past=True)
         _extend_with_timestamps(raw_tomorrow_list)
+        if interval_forecast:
+            filled = _fill_missing_timestamps(
+                interval_timestamps, detected_interval, now
+            )
+            return interval_forecast, filled, detected_interval
+
+    # Priority 2.2: EPEX Spot integration — one ``data`` list spanning today and
+    # (once published) tomorrow, entries keyed start_time/price_per_kwh. Only a
+    # timestamped list is taken: ``data`` is too generic a name to trust bare.
+    epex_data = state.attributes.get("data")
+    if _first_entry_has_timestamp(epex_data):
+        interval_forecast = []
+        interval_timestamps = []
+        detected_interval = 60
+        _extend_with_timestamps(epex_data, skip_past=True)
         if interval_forecast:
             filled = _fill_missing_timestamps(
                 interval_timestamps, detected_interval, now
